@@ -242,7 +242,7 @@ function updateRemitoControls(){
   if(btn)btn.disabled=count===0;
   const batchBtn=$("#batchBudgetBtn");
   if(batchBtn)batchBtn.disabled=count===0;
-  if(allBtn)allBtn.textContent=(historyReports.length>0 && count===historyReports.length)?"DESELECCIONAR TODO":"SELECCIONAR TODO";
+  if(allBtn){const rows=typeof getActiveLotReports==="function"?getActiveLotReports():historyReports;allBtn.disabled=!rows.length;allBtn.textContent=(rows.length>0&&rows.every(r=>selectedReportIds.has(r.id)))?"DESELECCIONAR TODO":"SELECCIONAR TODO";}
 }
 
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open("colosseumRestoration_PRUEBAS",1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains("reports"))r.result.createObjectStore("reports",{keyPath:"id"})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
@@ -331,7 +331,7 @@ async function renderHistory(){
 }
 
 async function createSelectedRemito(){
- const reports=historyReports.filter(r=>selectedReportIds.has(r.id));
+ const reports=(typeof getActiveLotReports==="function"?getActiveLotReports():historyReports).filter(r=>selectedReportIds.has(r.id));
  if(!reports.length){
    toast("SELECCIONÁ AL MENOS UN REPORTE");
    return;
@@ -367,8 +367,9 @@ function initControls(){
    try{await createSelectedRemito()}catch(e){console.error(e);toast("ERROR AL GENERAR REMITO")}
  };
  if(selectAllReports)selectAllReports.onclick=()=>{
-   if(historyReports.length && selectedReportIds.size===historyReports.length)selectedReportIds.clear();
-   else historyReports.forEach(r=>selectedReportIds.add(r.id));
+   const rows=typeof getActiveLotReports==="function"?getActiveLotReports():historyReports;
+   const all=rows.length>0&&rows.every(r=>selectedReportIds.has(r.id));selectedReportIds.clear();
+   if(!all)rows.forEach(r=>selectedReportIds.add(r.id));
    document.querySelectorAll(".history-check").forEach(ch=>{ch.checked=selectedReportIds.has(ch.closest(".history-item")?.dataset?.reportId)});
    renderHistory().catch(console.error);
  };
