@@ -6,6 +6,7 @@ const norm=v=>String(v||'').trim();
 const clientOf=r=>norm(r.clientFolder)||norm(r.fields?.cliente)||'Sin cliente';
 const lotOf=r=>norm(r.lotFolder)||DEFAULT_LOT;
 let filterClient='',filterLot='',currentClient='',currentLot='';
+window.getActiveLotReports=()=>filterClient&&filterLot?historyReports.filter(r=>clientOf(r)===filterClient&&lotOf(r)===filterLot):[];
 const escapeHTML=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const key=(c,l)=>JSON.stringify([c,l]);
 const folderPrefs=()=>{try{return JSON.parse(localStorage.getItem('colosseumFolders_PRUEBAS_V1')||'{"clients":[],"lots":[]}')}catch{return {clients:[],lots:[]}}};
@@ -35,6 +36,7 @@ function node(tag,cls,content){const el=document.createElement(tag);if(cls)el.cl
 function btn(label,handler){const b=node('button','folder-button',label);b.type='button';b.onclick=handler;return b;}
 function chooseFolder(defaultClient,defaultLot){const clients=[...new Set([...historyReports.map(clientOf),...(folderPrefs().clients||[])])].sort((a,b)=>a.localeCompare(b));const c=prompt('Cliente de destino (existente o nuevo):\n'+clients.join(' · '),defaultClient);if(c===null||!norm(c))return null;const lots=[...new Set([...historyReports.filter(r=>clientOf(r)===norm(c)).map(lotOf),...(folderPrefs().lots||[]).filter(x=>x[0]===norm(c)).map(x=>x[1])])];const l=prompt('Lote de destino (existente o nuevo):\n'+lots.join(' · '),defaultLot||DEFAULT_LOT);if(l===null||!norm(l))return null;return [norm(c),norm(l)];}
 window.renderFolderHistory=function(root,reports){
+ const allowed=new Set(filterClient&&filterLot?reports.filter(r=>clientOf(r)===filterClient&&lotOf(r)===filterLot).map(r=>r.id):[]);for(const id of selectedReportIds)if(!allowed.has(id))selectedReportIds.delete(id);
  root.innerHTML='';const pref=folderPrefs();const clients=[...new Set([...reports.map(clientOf),...(pref.clients||[])])].sort((a,b)=>a.localeCompare(b));
  const head=node('div','folder-breadcrumb');head.append(btn('CLIENTES',()=>{filterClient='';filterLot='';renderHistory()}));if(filterClient){head.append(node('span','',' › '));head.append(btn(filterClient,()=>{filterLot='';renderHistory()}));}if(filterLot)head.append(node('span','',' › '+filterLot));root.append(head);
  if(!filterClient){clients.forEach(c=>{const rs=reports.filter(r=>clientOf(r)===c);const row=node('div','folder-entry folder-client');row.append(btn('📁 '+c+' ('+rs.length+')',()=>{filterClient=c;filterLot='';renderHistory()}));row.append(btn('RENOMBRAR',async()=>{const next=prompt('Nuevo nombre del cliente:',c);if(!next||!norm(next)||norm(next)===c)return;for(const r of rs){r.clientFolder=norm(next);r.fields=r.fields||{};r.fields.cliente=norm(next);await putReport(r)}const p=folderPrefs();p.clients=(p.clients||[]).map(x=>x===c?norm(next):x);p.lots=(p.lots||[]).map(x=>x[0]===c?[norm(next),x[1]]:x);localStorage.setItem('colosseumFolders_PRUEBAS_V1',JSON.stringify(p));await renderHistory()}));root.append(row)});return;}
@@ -42,11 +44,15 @@ window.renderFolderHistory=function(root,reports){
  if(!filterLot){const addLot=btn('＋ NUEVO LOTE',()=>document.querySelector('#createLotFolder')?.click());addLot.classList.add('folder-text-action');root.append(addLot);lots.forEach(l=>{const rs=reports.filter(r=>clientOf(r)===filterClient&&lotOf(r)===l);const row=node('div','folder-entry folder-lot');row.append(btn('📁 '+l+' ('+rs.length+')',()=>{filterLot=l;renderHistory()}));row.append(btn('RENOMBRAR',async()=>{const next=prompt('Nuevo nombre del lote:',l);if(!next||!norm(next)||norm(next)===l)return;for(const r of rs){r.lotFolder=norm(next);r.fields=r.fields||{};r.fields.lote=norm(next);await putReport(r)}const p=folderPrefs();p.lots=(p.lots||[]).map(x=>x[0]===filterClient&&x[1]===l?[filterClient,norm(next)]:x);localStorage.setItem('colosseumFolders_PRUEBAS_V1',JSON.stringify(p));await renderHistory()}));root.append(row)});return;}
  const addReport=btn('＋ NUEVO REPORTE',()=>newReportInLot(filterClient,filterLot));addReport.classList.add('folder-text-action');root.append(addReport);
  const actions=node('div','folder-bulk-actions');
- actions.append(btn('SELECCIONAR TODAS LAS DEL LOTE',()=>{
-  const visible=reports.filter(r=>clientOf(r)===filterClient&&lotOf(r)===filterLot);
-  visible.forEach(r=>selectedReportIds.add(r.id));
-  renderHistory();
- }));
+ const visible=reports.filter(r=>clientOf(r)===filterClient&&lotOf(r)===filterLot);
+ const allSelected=()=>visible.length>0&&visible.every(r=>selectedReportIds.has(r.id));
+ const toggle=btn('SELECCIONAR TODAS LAS DEL LOTE',()=>{
+  const wasAll=allSelected();selectedReportIds.clear();
+  if(!wasAll)visible.forEach(r=>selectedReportIds.add(r.id));
+  root.querySelectorAll('.history-check').forEach(ch=>{ch.checked=selectedReportIds.has(ch.closest('.history-item')?.dataset.reportId)});
+  updateRemitoControls();updateBulk();
+ });
+ actions.append(toggle);
  const bulkMove=btn('MOVER SELECCIONADAS',async()=>{
   const visible=reports.filter(r=>selectedReportIds.has(r.id));
   if(!visible.length){alert('Seleccioná al menos una carta.');return;}
@@ -57,7 +63,7 @@ window.renderFolderHistory=function(root,reports){
   for(const r of visible){r.clientFolder=dest[0];r.lotFolder=dest[1];r.fields=r.fields||{};r.fields.cliente=dest[0];r.fields.lote=dest[1];r.updatedAt=new Date().toISOString();await putReport(r);selectedReportIds.delete(r.id);}
   await renderHistory();toast(visible.length+' REPORTES MOVIDOS');
  });
- const updateBulk=()=>{const n=reports.filter(r=>selectedReportIds.has(r.id)).length;bulkMove.textContent='MOVER';bulkMove.disabled=n===0;};
+ const updateBulk=()=>{toggle.textContent=allSelected()?'DESELECCIONAR TODAS LAS DEL LOTE':'SELECCIONAR TODAS LAS DEL LOTE';toggle.disabled=!visible.length;const n=reports.filter(r=>selectedReportIds.has(r.id)).length;bulkMove.textContent='MOVER';bulkMove.disabled=n===0;};
  updateBulk();actions.append(bulkMove);
  root.append(actions);
  const matching=reports.filter(r=>clientOf(r)===filterClient&&lotOf(r)===filterLot);if(!matching.length)root.append(node('p','small','Este lote todavía no tiene reportes.'));
