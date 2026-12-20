@@ -1,16 +1,18 @@
 <!doctype html>
-<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Colosseum · Laboratorio drive.file</title>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Colosseum · Laboratorio de permisos Drive</title>
 <style>body{background:#111;color:#eee;font:16px system-ui;max-width:720px;margin:auto;padding:20px}button,input{font:inherit;padding:10px;margin:5px 0;max-width:100%;box-sizing:border-box}button{background:#333;color:white;border:1px solid #777;border-radius:8px}input{width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#222;padding:12px}small{color:#bbb}</style>
-<h1>Laboratorio drive.file</h1><p>Usar exclusivamente una carpeta vacía de prueba creada manualmente en Drive, llamada Colosseum Restore Test o Tests. No seleccionar la carpeta oficial.</p>
+<h1>Laboratorio de permisos Drive</h1><p>Usá únicamente <strong>Colosseum Restore Test</strong> o <strong>Tests</strong>.</p><p>Modo de prueba <a href="?scope=item&amp;v=5" style="color:#9dc5ff">drive.item</a> · <a href="?scope=file&amp;v=5" style="color:#9dc5ff">drive.file</a></p>
 <label>Clave API de Picker (solo en memoria)<input id="key" type="password" autocomplete="off"></label>
 <button id="login">1. Autorizar drive.file</button> <button id="pick">2. Elegir carpeta de prueba</button>
-<p id="selected">Sin carpeta</p><button id="retry">Reintentar validar selección</button><small>Versión 4</small><button id="list">3. Listar contenido y subcarpetas</button><button id="create">4. Crear subcarpeta y JSON de prueba</button><button id="update">5. Actualizar y leer JSON de prueba</button>
+<p id="selected">Sin carpeta</p><button id="retry">Reintentar validar selección</button><small>Versión 5</small><button id="list">3. Listar contenido y subcarpetas</button><button id="create">4. Crear subcarpeta y JSON de prueba</button><button id="update">5. Actualizar y leer JSON de prueba</button>
 <label>Foto de prueba<input id="photo" type="file" accept="image/jpeg"></label><button id="upload">6. Subir foto</button>
 <label>ID de archivo externo (foto o JSON)<input id="external"></label><button id="read">7. Leer archivo por ID</button>
+<button id="externalFixtures">Probar JSON y foto de ChatGPT</button>
 <button id="logout">Cerrar sesión / revocar token</button><pre id="log"></pre>
 <script src="https://accounts.google.com/gsi/client" async defer></script><script src="https://apis.google.com/js/api.js" async defer></script>
 <script>
-const scope='https://www.googleapis.com/auth/drive.file',client='875535216831-3dcnjre73nboecuf9a47jibga3416kme.apps.googleusercontent.com',appId='875535216831';
+const scopeName=new URLSearchParams(location.search).get('scope')==='item'?'drive.item':'drive.file';
+const scope='https://www.googleapis.com/auth/'+scopeName,client='875535216831-3dcnjre73nboecuf9a47jibga3416kme.apps.googleusercontent.com',appId='875535216831';
 let token='',folder='',sub='',json='',candidate='';
 const allowedName=n=>['Colosseum Restore Test','Tests'].includes(n);
 const $=id=>document.getElementById(id), log=x=>{$('log').textContent+= (typeof x==='string'?x:JSON.stringify(x,null,2))+'\n'};
@@ -30,5 +32,15 @@ bind('create',async()=>{requireFolder();const s=await data('/drive/v3/files?fiel
 bind('update',async()=>{requireFolder();if(!json)throw Error('Crear JSON en esta sesión primero');log(await multipart({},new Blob([JSON.stringify({test:true,version:2})],{type:'application/json'}),json));log(await (await api('/drive/v3/files/'+json+'?alt=media')).text())});
 bind('upload',async()=>{requireFolder();if(!sub)throw Error('Crear subcarpeta primero');const f=$('photo').files[0];if(!f||f.type!=='image/jpeg')throw Error('Elegir JPG');log(await multipart({name:'test-'+Date.now()+'.jpg',parents:[sub]},f))});
 bind('read',async()=>{const id=$('external').value.trim();if(!id)throw Error('Ingresar ID');const m=await meta(id);log(m);const b=await (await api('/drive/v3/files/'+encodeURIComponent(id)+'?alt=media')).blob();log('Descarga correcta: '+b.size+' bytes, '+b.type)});
+$('login').textContent='1. Autorizar '+scopeName;
+bind('externalFixtures',async()=>{
+ for(const [label,id] of [["JSON","1S9AnAs-6FiK29l6vEF2dDZtt8r0lh-dm"],["Foto","1eupAL7c3P-6MUICLMDu0g5A6JTOLdmkT"]]){
+  try{
+   const info=await meta(id);
+   const body=await (await api('/drive/v3/files/'+encodeURIComponent(id)+'?alt=media')).blob();
+   log(label+' de ChatGPT: '+info.name+' · '+body.size+' bytes leídos con '+scopeName);
+  }catch(error){log(label+' de ChatGPT con '+scopeName+': '+error.message);}
+ }
+});
 bind('logout',()=>{if(token)google.accounts.oauth2.revoke(token,()=>log('Revocación solicitada'));token=folder=sub=json=candidate='';$('selected').textContent='Sin carpeta';$('key').value='';log('Sesión local cerrada')});
 </script></html>
