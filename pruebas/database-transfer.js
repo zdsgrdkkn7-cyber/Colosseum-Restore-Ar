@@ -99,7 +99,8 @@
   async function importBackup(file) {
     if(!file)return;
     let records,folders=null;
-    if(Array.isArray(file.directRecords)){
+    const addOnly=Array.isArray(file.directRecords);
+    if(addOnly){
       records=file.directRecords;folders=file.directFolders||null;
     }else if(file.name.toLowerCase().endsWith(".zip")){
       if(!window.zip?.ZipReader)throw Error("No se cargó el módulo ZIP.");
@@ -164,16 +165,16 @@
         tx.onabort=()=>reject(tx.error||Error("Lectura de reportes interrumpida"));
       });
       const newItems=pending.filter(x=>x.previous===undefined);
-      const changed=pending.filter(x=>x.previous!==undefined&&JSON.stringify(x.previous)!==JSON.stringify(x.report));
+      const changed=addOnly?[]:pending.filter(x=>x.previous!==undefined&&JSON.stringify(x.previous)!==JSON.stringify(x.report));
       unchanged=pending.length-newItems.length-changed.length;
-      if(!confirm("IMPORTAR BASE DE DATOS\\n\\nNuevos: "+newItems.length+"\\nExistentes con cambios: "+changed.length+"\\nSin cambios: "+unchanged+"\\n\\nLos reportes existentes con diferencias se REEMPLAZARÁN por la versión importada, incluidas sus fotos.\\n\\n¿Continuar?"))return;
+      if(!addOnly&&!confirm("IMPORTAR BASE DE DATOS\\n\\nNuevos: "+newItems.length+"\\nExistentes con cambios: "+changed.length+"\\nSin cambios: "+unchanged+"\\n\\nLos reportes existentes con diferencias se REEMPLAZARÁN por la versión importada, incluidas sus fotos.\\n\\n¿Continuar?"))return false;
       // Guardar las versiones anteriores en una copia local descargable antes de reemplazarlas.
       // Si hay cambios, la exportación previa es obligatoria para poder revertirlos.
       if(changed.length){
         const backup={format:FORMAT,version:VERSION,exportedAt:new Date().toISOString(),database:DB,store:STORE,records:await Promise.all(changed.map(x=>encode(x.previous)))};
         const stamp=new Date().toISOString().replace(/[:.]/g,"-");
         download(JSON.stringify(backup),"Colosseum_AntesDeImportar_"+stamp+".json");
-        if(!confirm("Se descargó un respaldo de los "+changed.length+" reportes que se reemplazarán.\\n\\nVerificá que se haya guardado en Archivos antes de continuar.\\n\\n¿Confirmás la actualización?"))return;
+        if(!confirm("Se descargó un respaldo de los "+changed.length+" reportes que se reemplazarán.\\n\\nVerificá que se haya guardado en Archivos antes de continuar.\\n\\n¿Confirmás la actualización?"))return false;
       }
       await new Promise((resolve,reject)=>{
         const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);
@@ -194,7 +195,8 @@
       try{await window.renderHistory();}
       catch(e){console.warn("No se pudo actualizar el historial después de importar",e);}
     }
-    alert("Importación finalizada.\nNuevos: "+added+"\nActualizados: "+updated+"\nSin cambios: "+unchanged+"\n\nVolvé a abrir Historial.");
+    if(!addOnly)alert("Importación finalizada.\nNuevos: "+added+"\nActualizados: "+updated+"\nSin cambios: "+unchanged+"\n\nVolvé a abrir Historial.");
+    return added;
   }
   window.ColosseumImportRecords=(records,folders)=>importBackup({directRecords:records,directFolders:folders});
   function init() {
