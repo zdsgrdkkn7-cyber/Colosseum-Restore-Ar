@@ -22,7 +22,7 @@ function clearReports(){
 function init(){
  const btn=document.getElementById("clearTestDatabaseBtn");if(!btn)return;
  btn.addEventListener("click",async()=>{
-  if(!confirm("ATENCIÓN: se eliminarán TODOS los reportes, fotos, carpetas y borrador de la BASE DE PRUEBAS de este dispositivo.\n\nLa versión oficial y Google Drive NO se modificarán.\n\n¿Continuar?"))return;
+  if(!confirm("Se borrarán todos los reportes, fotos, carpetas y el borrador guardados en este dispositivo.\n\n¿Continuar?"))return;
   const typed=prompt("Para confirmar, escribí BORRAR PRUEBAS:");
   if(typed!=="BORRAR PRUEBAS"){alert("Borrado cancelado.");return;}
   btn.disabled=true;
