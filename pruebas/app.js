@@ -4,7 +4,7 @@ const criteria={
  extra:["Suciedad (canto / borde)","Bending"]
 };
 const state={
- id:null,ratings:{before:{},after:{}},
+ id:null,ratings:{before:{},after:{}},ratingEdits:{},photoEdits:{},fieldEdits:{},
  photos:{frontBefore:null,frontAfter:null,backBefore:null,backAfter:null},
  work:{limpieza:false,bordes:false,pliegues:false,relaminado:false,prensado:false,pulido:false,lustrado:false,indents:false,otro:false},
  budgetManualOverride:false,
@@ -117,6 +117,7 @@ function makeScale(side,group,item){
     const current=Number(state.ratings[side][key]||0);
     const next=(i===1 && current===1)?0:i;
     state.ratings[side][key]=next;
+    if(window.ColosseumEditDates)state.ratingEdits[ColosseumEditDates.key("ratings",side,key)]=new Date().toISOString();
     refreshScale(wrap,next);
     autosaveDraft();
   };
@@ -130,12 +131,21 @@ function resizeImage(file,max=1400,quality=.82){return new Promise((resolve,reje
 document.querySelectorAll(".photo-box").forEach(box=>{
  const input=box.querySelector("input");
  box.onclick=()=>input.click();
- input.onchange=async()=>{const file=input.files?.[0];if(!file)return;const data=await resizeImage(file);state.photos[box.dataset.photo]=data;const img=box.querySelector("img");img.src=data;img.hidden=false;box.classList.add("has-photo");autosaveDraft()}
+ input.onchange=async()=>{
+  const file=input.files?.[0];if(!file)return;
+  const photos=state.photos,slot=box.dataset.photo,assignedAt=new Date().toISOString();
+  const [data,edit]=await Promise.all([resizeImage(file),window.ColosseumEditDates?.photoEdit(file,assignedAt)]);
+  if(state.photos!==photos||input.files?.[0]!==file)return;
+  photos[slot]=data;
+  if(edit)state.photoEdits[ColosseumEditDates.key("photos",slot)]=edit;
+  const img=box.querySelector("img");img.src=data;img.hidden=false;box.classList.add("has-photo");autosaveDraft();
+ };
 });
 document.querySelectorAll(".work-item").forEach(btn=>{
  btn.onclick=()=>{
    const k=btn.dataset.work;
    state.work[k]=!state.work[k];
+   markReportEdit("work",k);
    btn.classList.toggle("active",state.work[k]);
    btn.querySelector(".ball").classList.toggle("on",state.work[k]);
    updateBudgetPreview();
@@ -143,6 +153,9 @@ document.querySelectorAll(".work-item").forEach(btn=>{
  }
 });
 
+function markReportEdit(...parts){
+ if(window.ColosseumEditDates)state.fieldEdits[ColosseumEditDates.key(...parts)]=new Date().toISOString();
+}
 function collect(){
  const d={id:state.id,createdAt:new Date().toISOString(),ratings:state.ratings,photos:state.photos,work:state.work,budgetManualOverride:state.budgetManualOverride,finalManualOverride:state.finalManualOverride,fields:{}};
  fields.forEach(id=>{const el=$("#"+id);d.fields[id]=el?el.value:""});
@@ -152,6 +165,7 @@ function collect(){
 function apply(data){
  if(!data)return;
  state.id=data.id||null;
+ state.ratingEdits={...data.draftRatingEdits};state.photoEdits={...data.draftPhotoEdits};state.fieldEdits={...data.draftFieldEdits};
  state.clientFolder=data.clientFolder||data.fields?.cliente||"";state.lotFolder=data.lotFolder||data.fields?.lote||"General";
  state.ratings=data.ratings||{before:{},after:{}};
  state.photos=data.photos||{};
@@ -178,18 +192,19 @@ function apply(data){
  updateBudgetPreview();
 }
 function clearForm(){
- state.id=null;state.ratings={before:{},after:{}};state.photos={frontBefore:null,frontAfter:null,backBefore:null,backAfter:null};state.work={limpieza:false,bordes:false,pliegues:false,relaminado:false,prensado:false,pulido:false,lustrado:false,indents:false,otro:false};state.budgetManualOverride=false;state.finalManualOverride=false;
+ state.id=null;state.ratingEdits={};state.photoEdits={};state.fieldEdits={};state.ratings={before:{},after:{}};state.photos={frontBefore:null,frontAfter:null,backBefore:null,backAfter:null};state.work={limpieza:false,bordes:false,pliegues:false,relaminado:false,prensado:false,pulido:false,lustrado:false,indents:false,otro:false};state.budgetManualOverride=false;state.finalManualOverride=false;
  fields.forEach(id=>{const el=$("#"+id);if(el)el.value=id==="fecha"?new Date().toISOString().slice(0,10):""});buildRatings();
  document.querySelectorAll(".work-item").forEach(b=>{b.classList.remove("active");b.querySelector(".ball").classList.remove("on")});
  document.querySelectorAll(".photo-box").forEach(box=>{box.classList.remove("has-photo");const img=box.querySelector("img");img.hidden=true;img.removeAttribute("src");box.querySelector("input").value=""});
  localStorage.removeItem("cr_draft_PRUEBAS");
  updateBudgetPreview({force:true});
 }
-function autosaveDraft(){try{localStorage.setItem("cr_draft_PRUEBAS",JSON.stringify(collect()))}catch(e){}}
+function autosaveDraft(){try{localStorage.setItem("cr_draft_PRUEBAS",JSON.stringify({...collect(),draftRatingEdits:state.ratingEdits,draftPhotoEdits:state.photoEdits,draftFieldEdits:state.fieldEdits}))}catch(e){}}
 fields.forEach(id=>{
  const el=$("#"+id);
  if(!el)return;
  el.addEventListener("input",()=>{
+   markReportEdit("fields",id);
    if(id==="precio"){
      updateBudgetPreview();
    }else if(id==="precioPresupuestado"){
@@ -246,7 +261,42 @@ function updateRemitoControls(){
 }
 
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open("colosseumRestoration_PRUEBAS",1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains("reports"))r.result.createObjectStore("reports",{keyPath:"id"})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
-async function saveReport(){const now=new Date();const localDate=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");const dateInput=$("#fecha");if(dateInput)dateInput.value=localDate;const data=collect();data.fields.fecha=localDate;if(!data.id)data.id=crypto.randomUUID();data.updatedAt=new Date().toISOString();if(typeof assignReportFolder==="function")assignReportFolder(data);state.clientFolder=data.clientFolder;state.lotFolder=data.lotFolder;state.id=data.id;const d=await db();await new Promise((res,rej)=>{const tx=d.transaction("reports","readwrite");tx.objectStore("reports").put(data);tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});autosaveDraft();toast("REPORTE GUARDADO")}
+async function saveReport(){
+ const now=new Date();
+ const localDate=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
+ const dateInput=$("#fecha");if(dateInput)dateInput.value=localDate;
+ const data=structuredClone(collect());
+ const ratings={...state.ratingEdits},photos={...state.photoEdits},fields={...state.fieldEdits};
+ data.fields.fecha=localDate;
+ if(!data.id)data.id=crypto.randomUUID();
+ data.updatedAt=now.toISOString();
+ if(typeof assignReportFolder==="function")assignReportFolder(data);
+ state.clientFolder=data.clientFolder;state.lotFolder=data.lotFolder;state.id=data.id;
+ const database=await db();
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=database.transaction("reports","readwrite"),store=tx.objectStore("reports");
+   const request=store.get(data.id);
+   request.onsuccess=()=>{
+    try{
+     const previous=request.result;
+     if(previous?.createdAt)data.createdAt=previous.createdAt;
+     window.ColosseumEditDates?.stamp(data,previous,data.updatedAt,{ratings,photos,fields});
+     store.put(data);
+    }catch(error){tx.abort();reject(error);}
+   };
+   tx.oncomplete=resolve;
+   tx.onabort=()=>reject(tx.error||Error("No se pudo guardar el reporte"));
+  });
+ }finally{database.close();}
+ if(state.id===data.id){
+  for(const key of Object.keys(ratings))if(state.ratingEdits[key]===ratings[key])delete state.ratingEdits[key];
+  for(const key of Object.keys(photos))if(state.photoEdits[key]===photos[key])delete state.photoEdits[key];
+  for(const key of Object.keys(fields))if(state.fieldEdits[key]===fields[key])delete state.fieldEdits[key];
+  autosaveDraft();
+ }
+ toast("REPORTE GUARDADO");
+}
 async function listReports(){const d=await db();return await new Promise((res,rej)=>{const r=d.transaction("reports","readonly").objectStore("reports").getAll();r.onsuccess=()=>res(r.result.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")));r.onerror=()=>rej(r.error)})}
 async function getFullReport(id){
  const d=await db();try{return await new Promise((res,rej)=>{const q=d.transaction("reports","readonly").objectStore("reports").get(id);q.onsuccess=()=>q.result?res(q.result):rej(new Error("Reporte no encontrado"));q.onerror=()=>rej(q.error)})}finally{d.close()}

@@ -126,7 +126,7 @@
       <div id="restorationDetailRows"></div>
       <button id="addRestorationDetail" class="menu-button detail-add no-print" type="button">＋ AGREGAR DETALLE</button>`;
     pricing?.parentNode.insertBefore(sec,pricing);
-    $("#addRestorationDetail").onclick=()=>{centerState.details.push({before:null,after:null,text:""});renderDetails();autosaveDraft();};
+    $("#addRestorationDetail").onclick=()=>{centerState.details.push({id:crypto.randomUUID(),before:null,after:null,text:""});renderDetails();autosaveDraft();};
     if(typeof addPanelCorners==="function")addPanelCorners();
     renderDetails();
   }
@@ -152,10 +152,18 @@
         <div class="detail-description"><input maxlength="180" type="text" value="${escapeAttr(d.text||"")}" placeholder="Descripción del arreglo..."><button type="button" class="detail-delete no-print" aria-label="Eliminar detalle" title="Eliminar detalle"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button></div>`;
       row.querySelectorAll(".detail-photo").forEach(btn=>{
         const input=btn.querySelector("input"); btn.onclick=()=>input.click();
-        input.onchange=async()=>{const f=input.files?.[0];if(!f)return;d[btn.dataset.side]=await loadDetailPhoto(f);renderDetails();autosaveDraft();};
+        input.onchange=async()=>{
+          const f=input.files?.[0];if(!f)return;
+          const side=btn.dataset.side,assignedAt=new Date().toISOString();
+          const [photo,edit]=await Promise.all([loadDetailPhoto(f),window.ColosseumEditDates?.photoEdit(f,assignedAt)]);
+          if(!centerState.details.includes(d)||input.files?.[0]!==f)return;
+          d[side]=photo;
+          if(edit)state.photoEdits[ColosseumEditDates.key("restorationDetails",d.id,side)]=edit;
+          renderDetails();autosaveDraft();
+        };
       });
-      row.querySelector(".detail-description input").oninput=e=>{d.text=e.target.value;autosaveDraft();};
-      row.querySelector(".detail-delete").onclick=()=>{centerState.details.splice(idx,1);renderDetails();autosaveDraft();};
+      row.querySelector(".detail-description input").oninput=e=>{d.text=e.target.value;markReportEdit("restorationDetails",d.id,"text");autosaveDraft();};
+      row.querySelector(".detail-delete").onclick=()=>{centerState.details.splice(idx,1);markReportEdit("restorationDetails",d.id);renderDetails();autosaveDraft();};
       host.appendChild(row);
     });
   }
@@ -176,7 +184,7 @@
     $("#resetCentering").onclick=()=>setupRects(true);
     $("#saveCentering").onclick=()=>{
       const m=calcMeasurement(outer,inner); if(!m){toast("MEDICIÓN NO VÁLIDA");return;}
-      centerState[editorFace]=m; dlg.close(); renderCenterRow(editorFace); autosaveDraft();
+      centerState[editorFace]=m; markReportEdit("centering",editorFace); dlg.close(); renderCenterRow(editorFace); autosaveDraft();
     };
     const c=$("#centeringCanvas");
     c.addEventListener("pointerdown",pointerDown);c.addEventListener("pointermove",pointerMove);c.addEventListener("pointerup",pointerUp);c.addEventListener("pointercancel",pointerUp);
@@ -255,7 +263,7 @@
     baseApply(data);
     centerState.front=data?.centering?.front||null;
     centerState.back=data?.centering?.back||null;
-    centerState.details=Array.isArray(data?.restorationDetails)?data.restorationDetails.map(x=>({...x})):[];
+    centerState.details=Array.isArray(data?.restorationDetails)?(window.ColosseumEditDates?.detailIds(data.restorationDetails)||data.restorationDetails.map(x=>({...x}))):[];
     renderCenterRow("front");renderCenterRow("back");renderDetails();
   };
   window.clearForm = clearForm = function(){
@@ -272,7 +280,7 @@
       if(d){
         centerState.front=d?.centering?.front||null;
         centerState.back=d?.centering?.back||null;
-        centerState.details=Array.isArray(d?.restorationDetails)?d.restorationDetails.map(x=>({...x})):[];
+        centerState.details=Array.isArray(d?.restorationDetails)?(window.ColosseumEditDates?.detailIds(d.restorationDetails)||d.restorationDetails.map(x=>({...x}))):[];
         renderCenterRow("front");renderCenterRow("back");renderDetails();
       }
     }catch(e){}

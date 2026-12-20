@@ -30,7 +30,27 @@ function newReportInLot(c,l){
  const dialog=document.querySelector('#historyDialog');if(dialog?.open)dialog.close();
  document.querySelector('#cliente')?.focus();
 }
-async function putReport(r){const full=await getFullReport(r.id);r={...full,clientFolder:r.clientFolder,lotFolder:r.lotFolder,updatedAt:r.updatedAt,fields:{...full.fields,...r.fields}};const d=await db();await new Promise((resolve,reject)=>{const tx=d.transaction('reports','readwrite');tx.objectStore('reports').put(r);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});}
+async function putReport(r){
+ const d=await db();
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=d.transaction("reports","readwrite"),store=tx.objectStore("reports");
+   const request=store.get(r.id);
+   request.onsuccess=()=>{
+    const previous=request.result;
+    if(!previous){tx.abort();return;}
+    const editedAt=new Date().toISOString();
+    const updated={...previous,clientFolder:r.clientFolder,lotFolder:r.lotFolder,updatedAt:editedAt,
+      fields:{...previous.fields,cliente:r.fields?.cliente,lote:r.fields?.lote??previous.fields?.lote}};
+    try{
+     window.ColosseumEditDates?.stamp(updated,previous,editedAt);
+     store.put(updated);
+    }catch(error){tx.abort();reject(error);}
+   };
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error("No se pudo mover el reporte"));
+  });
+ }finally{d.close();}
+}
 async function move(r,c,l){r.clientFolder=c;r.lotFolder=l;r.fields=r.fields||{};r.fields.cliente=c;r.fields.lote=l;r.updatedAt=new Date().toISOString();remember(c,l);await putReport(r);await renderHistory();}
 function node(tag,cls,content){const el=document.createElement(tag);if(cls)el.className=cls;if(content!==undefined)el.textContent=content;return el;}
 function btn(label,handler){const b=node('button','folder-button',label);b.type='button';b.onclick=handler;return b;}
