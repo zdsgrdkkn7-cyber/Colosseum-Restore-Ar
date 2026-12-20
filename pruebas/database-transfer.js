@@ -152,12 +152,17 @@
     }
     const db=await openDB();let added=0,updated=0,unchanged=0;
     try{
-      const existing=await new Promise((resolve,reject)=>{
-        const tx=db.transaction(STORE,"readonly"),req=tx.objectStore(STORE).getAll();
-        req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+      // Read only the reports in this import. Other local reports can contain large photos.
+      const pending=await new Promise((resolve,reject)=>{
+        const tx=db.transaction(STORE,"readonly"), store=tx.objectStore(STORE);
+        const items=records.map(report=>({report,previous:undefined}));
+        for(const item of items){
+          const req=store.get(item.report.id);
+          req.onsuccess=()=>{item.previous=req.result;};
+        }
+        tx.oncomplete=()=>resolve(items);
+        tx.onabort=()=>reject(tx.error||Error("Lectura de reportes interrumpida"));
       });
-      const byId=new Map(existing.map(r=>[r.id,r]));
-      const pending=records.map(report=>({report,previous:byId.get(report.id)}));
       const newItems=pending.filter(x=>x.previous===undefined);
       const changed=pending.filter(x=>x.previous!==undefined&&JSON.stringify(x.previous)!==JSON.stringify(x.report));
       unchanged=pending.length-newItems.length-changed.length;
@@ -184,6 +189,10 @@
         const lots=new Map([...(current.lots||[]),...(Array.isArray(folders.lots)?folders.lots:[])].filter(x=>Array.isArray(x)&&x.length===2).map(x=>[JSON.stringify(x),x]));
         localStorage.setItem(key,JSON.stringify({clients:[...clients],lots:[...lots.values()]}));
       }catch(e){console.warn("No se pudieron fusionar carpetas",e);}
+    }
+    if(typeof window.renderHistory==="function"){
+      try{await window.renderHistory();}
+      catch(e){console.warn("No se pudo actualizar el historial después de importar",e);}
     }
     alert("Importación finalizada.\nNuevos: "+added+"\nActualizados: "+updated+"\nSin cambios: "+unchanged+"\n\nVolvé a abrir Historial.");
   }
