@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Colosseum · Laboratorio drive.item</title>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Colosseum · Laboratorio drive.file</title>
 <style>body{background:#111;color:#eee;font:16px system-ui;max-width:720px;margin:auto;padding:20px}button,input{font:inherit;padding:10px;margin:5px 0;max-width:100%;box-sizing:border-box}button{background:#333;color:white;border:1px solid #777;border-radius:8px}input{width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#222;padding:12px}small{color:#bbb}</style>
-<h1>Laboratorio drive.item</h1><p>Usar exclusivamente una carpeta vacía de prueba creada manualmente en Drive, llamada Colosseum Restore Test o Tests. No seleccionar la carpeta oficial.</p>
+<h1>Laboratorio drive.file</h1><p>Usar exclusivamente una carpeta vacía de prueba creada manualmente en Drive, llamada Colosseum Restore Test o Tests. No seleccionar la carpeta oficial.</p>
 <label>Clave API de Picker (solo en memoria)<input id="key" type="password" autocomplete="off"></label>
-<button id="login">1. Autorizar drive.item</button> <button id="pick">2. Elegir carpeta de prueba</button>
-<p id="selected">Sin carpeta</p><button id="retry">Reintentar validar selección</button><small>Versión 3</small><button id="list">3. Listar contenido y subcarpetas</button><button id="create">4. Crear subcarpeta y JSON de prueba</button><button id="update">5. Actualizar y leer JSON de prueba</button>
+<button id="login">1. Autorizar drive.file</button> <button id="pick">2. Elegir carpeta de prueba</button>
+<p id="selected">Sin carpeta</p><button id="retry">Reintentar validar selección</button><small>Versión 4</small><button id="list">3. Listar contenido y subcarpetas</button><button id="create">4. Crear subcarpeta y JSON de prueba</button><button id="update">5. Actualizar y leer JSON de prueba</button>
 <label>Foto de prueba<input id="photo" type="file" accept="image/jpeg"></label><button id="upload">6. Subir foto</button>
 <label>ID de archivo externo (foto o JSON)<input id="external"></label><button id="read">7. Leer archivo por ID</button>
 <button id="logout">Cerrar sesión / revocar token</button><pre id="log"></pre>
 <script src="https://accounts.google.com/gsi/client" async defer></script><script src="https://apis.google.com/js/api.js" async defer></script>
 <script>
-const scope='https://www.googleapis.com/auth/drive.item',client='875535216831-3dcnjre73nboecuf9a47jibga3416kme.apps.googleusercontent.com',appId='875535216831';
+const scope='https://www.googleapis.com/auth/drive.file',client='875535216831-3dcnjre73nboecuf9a47jibga3416kme.apps.googleusercontent.com',appId='875535216831';
 let token='',folder='',sub='',json='',candidate='';
 const allowedName=n=>['Colosseum Restore Test','Tests'].includes(n);
 const $=id=>document.getElementById(id), log=x=>{$('log').textContent+= (typeof x==='string'?x:JSON.stringify(x,null,2))+'\n'};
