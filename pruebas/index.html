@@ -719,6 +719,8 @@ input, textarea, select { font-size: max(16px, 1em); }
  .cr-v93-menu .history-backup-bar{display:grid!important;grid-template-columns:1fr 1fr 38px!important;gap:4px!important;padding:0!important;margin:0!important;border:0!important;background:transparent!important}
  .cr-v93-menu .history-backup-bar button{height:39px!important;min-height:39px!important;padding:5px 3px!important;border:0!important;border-radius:7px!important;background:#282828!important;color:#eee!important;font-size:11px!important;white-space:nowrap!important}
  .cr-v93-menu #clearTestDatabaseBtn{background:#632024!important}
+ .history-backup-bar #syncDatabaseBtn{grid-column:span 2}
+ .history-backup-bar button[hidden]{display:none!important}
  .cr-v93-menu .history-remito-bar{display:grid!important;grid-template-columns:1fr auto!important;gap:8px!important;padding:0!important;margin:0!important;background:transparent!important;border:0!important}
  .cr-v93-menu .history-selection-status{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:3px!important;font-size:12px!important}
  .cr-v93-menu .history-selection-status strong{color:#e8ce68!important}
@@ -1676,6 +1678,7 @@ if(window.navigator.standalone===true){document.documentElement.classList.add('c
   <div class="history-backup-bar" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 38px;align-items:stretch;column-gap:6px;padding:12px 0;border-top:1px solid #555">
   <button type="button" id="exportDatabaseBtn" style="min-width:0;width:100%;box-sizing:border-box;white-space:normal;font-size:clamp(10px,2.6vw,13px);line-height:1.2;padding:10px 3px">↓ EXPORTAR BASE</button>
   <button type="button" id="importDatabaseBtn" style="min-width:0;width:100%;box-sizing:border-box;white-space:normal;font-size:clamp(10px,2.6vw,13px);line-height:1.2;padding:10px 3px">↑ IMPORTAR BASE</button>
+  <button type="button" id="syncDatabaseBtn" hidden>Sincronizar</button>
   <button type="button" id="clearTestDatabaseBtn" aria-label="Borrar base de pruebas" title="Borrar base de pruebas" style="width:38px;min-width:0;height:100%;box-sizing:border-box;padding:7px;background:#861b20;color:#fff;border:1px solid #d94a4a;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 10v7M14 10v7"/></svg></button>
   <input type="file" id="databaseFileInput" accept=".zip,.json,application/zip,application/json" hidden>
 </div>
@@ -1695,11 +1698,11 @@ if(window.navigator.standalone===true){document.documentElement.classList.add('c
 <script src="pricing-v17-2.js?v=mobile81"></script>
 <script src="rev18.js?v=mobile917"></script>
 <script src="batch-budget-v17.js?v=mobile954"></script>
-<script src="database-transfer.js?v=20.6.3"></script>
+<script src="database-transfer.js?v=20.6.4"></script>
 <script src="clear-test-db-v20-1.js?v=20.1.1"></script>
 <script src="folders.js?v=19.7"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="drive-sync.js?v=20.9.3"></script>
+<script src="drive-sync.js?v=20.9.4"></script>
 <script src="https://cdn.jsdelivr.net/npm/@zip.js/zip.js@2.7.62/dist/zip.min.js"></script>
 <script src="media-format-v20-1.js?v=20.1.1"></script>
 
