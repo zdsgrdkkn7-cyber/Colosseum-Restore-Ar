@@ -260,7 +260,7 @@ function updateRemitoControls(){
   if(allBtn){const rows=typeof getActiveLotReports==="function"?getActiveLotReports():historyReports;allBtn.disabled=!rows.length;allBtn.textContent=(rows.length>0&&rows.every(r=>selectedReportIds.has(r.id)))?"DESELECCIONAR TODO":"SELECCIONAR TODO";}
 }
 
-function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open("colosseumRestoration_PRUEBAS",1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains("reports"))r.result.createObjectStore("reports",{keyPath:"id"})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+function db(){return window.ColosseumReportStorage.open();}
 async function saveReport(){
  const now=new Date();
  const localDate=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
@@ -297,7 +297,7 @@ async function saveReport(){
  }
  toast("REPORTE GUARDADO");
 }
-async function listReports(){const d=await db();return await new Promise((res,rej)=>{const r=d.transaction("reports","readonly").objectStore("reports").getAll();r.onsuccess=()=>res(r.result.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")));r.onerror=()=>rej(r.error)})}
+async function listReports(){const d=await db();try{return await new Promise((res,rej)=>{const r=d.transaction("reports","readonly").objectStore("reports").getAll();r.onsuccess=()=>res(r.result.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")));r.onerror=()=>rej(r.error);});}finally{d.close();}}
 async function getFullReport(id){
  const d=await db();try{return await new Promise((res,rej)=>{const q=d.transaction("reports","readonly").objectStore("reports").get(id);q.onsuccess=()=>q.result?res(q.result):rej(new Error("Reporte no encontrado"));q.onerror=()=>rej(q.error)})}finally{d.close()}
 }
@@ -310,15 +310,12 @@ async function listHistoryMetadata(){
 }
 async function loadSelectedFullReports(rows){const out=[];for(const r of rows)out.push(await getFullReport(r.id));return out;}
 async function deleteReport(id){
- const d=await db();
- await new Promise((res,rej)=>{
-   const tx=d.transaction("reports","readwrite");
-   tx.objectStore("reports").delete(id);
-   tx.oncomplete=res;
-   tx.onerror=()=>rej(tx.error)
- });
- selectedReportIds.delete(id);
- await renderHistory();
+ if(!confirm("¿Eliminar este reporte? El borrado se aplicará también en Drive al sincronizar."))return;
+ try{
+  await window.ColosseumReportStorage.deleteLocal(id);
+  selectedReportIds.delete(id);
+  await renderHistory();
+ }catch(error){alert("No se pudo eliminar el reporte: "+error.message);}
 }
 
 async function renderHistory(){

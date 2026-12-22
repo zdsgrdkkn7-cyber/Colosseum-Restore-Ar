@@ -87,20 +87,11 @@ async function uploadBlob(name,blob,mime,parent,id,etag){
  if(etag)headers["If-Match"]=etag;
  return (await (await api(url,{method,headers,body},name!==MANIFEST)).json()).id;
 }
-function openLocal(){
- return new Promise((resolve,reject)=>{
-  const request=indexedDB.open(DB,1);
-  request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE))request.result.createObjectStore(STORE,{keyPath:"id"});};
-  request.onsuccess=()=>resolve(request.result);
-  request.onerror=()=>reject(request.error);
- });
-}
 async function readLocal(id){
- const db=await openLocal();
+ const db=await window.ColosseumReportStorage.open();
  try{
   return await new Promise((resolve,reject)=>{
-   const tx=db.transaction(STORE,"readonly"),store=tx.objectStore(STORE);
-   const request=id===undefined?store.getAllKeys():store.get(id);
+   const tx=db.transaction(STORE,"readonly"),request=tx.objectStore(STORE).get(id);
    request.onsuccess=()=>resolve(request.result);
    tx.onabort=()=>reject(tx.error||Error("Lectura local interrumpida"));
   });
@@ -196,16 +187,21 @@ async function preparePhoto(ref,photos,inventory,localFile,forLocal,cacheKey){
  return {id,uploaded,downloaded};
 }
 async function replaceLocal(expected,report){
- const db=await openLocal();
+ const storage=window.ColosseumReportStorage,{DELETIONS}=storage;
+ const db=await storage.open();
  try{
   return await new Promise((resolve,reject)=>{
-   const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);
-   const request=store.get(report.id);
+   const tx=db.transaction([STORE,DELETIONS],"readwrite"),store=tx.objectStore(STORE);
+   const marker=tx.objectStore(DELETIONS).get(report.id);
    let written=false;
-   request.onsuccess=()=>{
-    if(JSON.stringify(request.result)!==expected)return;
-    written=true;
-    if(request.result)store.put(report);else store.add(report);
+   marker.onsuccess=()=>{
+    if(storage.isDeleted(report,marker.result))return;
+    const request=store.get(report.id);
+    request.onsuccess=()=>{
+     if(JSON.stringify(request.result)!==expected)return;
+     written=true;
+     if(request.result)store.put(report);else store.add(report);
+    };
    };
    tx.oncomplete=()=>resolve(written);
    tx.onabort=()=>reject(tx.error||Error("No se pudo guardar en este dispositivo."));
@@ -235,22 +231,34 @@ async function publishManifest(root,source,manifest){
  if(saved?.id!==id||JSON.stringify(saved.manifest)!==JSON.stringify(manifest))throw Error("No se pudo verificar la base en Drive.");
 }
 async function synchronize(){
- const media=window.ColosseumMediaV201,merge=window.ColosseumReportMerge;
- if(!media||!merge)throw Error("Recargá Restore para usar la sincronización.");
+ const media=window.ColosseumMediaV201,merge=window.ColosseumReportMerge,storage=window.ColosseumReportStorage;
+ if(!media||!merge||!storage)throw Error("Recargá Restore para usar la sincronización.");
  const root=await folder(FOLDER,null,true),source=await readManifest(root);
  const remote=new Map((source?.manifest.records||[]).map(report=>[report.id,report]));
- const localIds=new Set(await readLocal());
+ const {reportIds,markers:localMarkers}=await storage.readIndex(),localIds=new Set(reportIds);
+ const driveMarkers=storage.deletionMap(source?.manifest.reportDeletions);
+ const markers=storage.deletionMap([...driveMarkers.values(),...localMarkers.values()]);
+ const driveMarkersChanged=[...markers.values()].some(marker=>driveMarkers.get(marker.id)?.deletedAt!==marker.deletedAt);
  const records=new Map(remote),plans=[];
- const counts={newLocal:0,newDrive:0,localUpdates:0,driveUpdates:0,photos:0,pending:0};
+ const counts={newLocal:0,newDrive:0,localUpdates:0,driveUpdates:0,deletedLocal:0,deletedDrive:0,photos:0,pending:0};
  let photos,inventory,index=0;
  const ids=new Set([...remote.keys(),...localIds]);
  for(const id of ids){
   status("Comparando reportes "+(++index)+"/"+ids.size+"…");
-  const local=localIds.has(id)?await readLocal(id):null,drive=remote.get(id);
-  if(!local&&!drive)continue;
-  const part=local?await media.split([local]):null;
+  const current=localIds.has(id)?await readLocal(id):null,drive=remote.get(id),marker=markers.get(id);
+  const local=current&&!storage.isDeleted(current,marker)?current:null;
+  const activeDrive=drive&&!storage.isDeleted(drive,marker)?drive:null;
+  if(drive&&!activeDrive&&!local){
+   records.delete(id);
+   counts.deletedDrive++;
+  }
+  if(!local&&!activeDrive)continue;
+  const part=current?await media.split([current]):null;
   const shaped=part?.manifest.records[0];
-  const plan=local&&drive?merge.combine(shaped,drive):{report:drive?media.cloneReport(drive):shaped,toLocal:!local,toDrive:!drive};
+  const plan=local&&activeDrive?merge.combine(shaped,activeDrive):{
+   report:activeDrive?media.cloneReport(activeDrive):shaped,
+   toLocal:!local,toDrive:!activeDrive
+  };
   if(!plan.toDrive&&!plan.toLocal)continue;
   try{
    const references=photoRefs(plan.report,media);
@@ -278,15 +286,24 @@ async function synchronize(){
    records.set(id,plan.report);
    counts[drive?"driveUpdates":"newDrive"]++;
   }
-  if(plan.toLocal)plans.push({id,report:plan.report,original:shaped?JSON.stringify(shaped):undefined,existed:Boolean(local)});
+  if(plan.toLocal)plans.push({id,report:plan.report,original:shaped?JSON.stringify(shaped):undefined,existed:Boolean(current)});
  }
  const folders=mergeFolders(source?.manifest.folderPreferences,localFolders());
- if(counts.newDrive||counts.driveUpdates){
+ let verifiedRemote=source;
+ if(counts.newDrive||counts.driveUpdates||counts.deletedDrive||driveMarkersChanged){
   status("Guardando copia de seguridad y publicando cambios en Drive…");
   const all=[...records.values()],filenames=new Set();
   for(const report of all)for(const {owner,key} of media.slots(report))if(media.isRef(owner[key]))filenames.add(owner[key].filename);
-  await publishManifest(root,source,{format:media.format,version:media.version,database:DB,store:STORE,
-   ...source?.manifest,createdAt:new Date().toISOString(),records:all,photoCount:filenames.size,folderPreferences:folders});
+  const manifest={format:media.format,version:media.version,database:DB,store:STORE,
+   ...source?.manifest,createdAt:new Date().toISOString(),records:all,photoCount:filenames.size,folderPreferences:folders};
+  if(markers.size)manifest.reportDeletions=[...markers.values()];
+  await publishManifest(root,source,manifest);
+  verifiedRemote=null;
+ }
+ // Confirm the remote source before applying a Drive deletion locally.
+ if(verifiedRemote&&[...markers.values()].some(marker=>localMarkers.get(marker.id)?.deletedAt!==marker.deletedAt)){
+  const latest=await readManifest(root);
+  if(latest?.id!==verifiedRemote.id||latest?.version!==verifiedRemote.version)throw Error("Drive cambió mientras se sincronizaba. Volvé a tocar Sincronizar.");
  }
  for(const plan of plans){
   status("Aplicando cambios al dispositivo…");
@@ -312,8 +329,21 @@ async function synchronize(){
    console.warn("Reporte pendiente en el dispositivo",plan.id,error);
   }
  }
+ for(const marker of markers.values()){
+  if(localMarkers.get(marker.id)?.deletedAt===marker.deletedAt&&!localIds.has(marker.id))continue;
+  try{
+   const current=await readLocal(marker.id);
+   if(current&&storage.isDeleted(current,marker)){
+    await cacheOp("readwrite",store=>store.put(current,"report-backup:"+marker.id));
+   }
+   if(await storage.applyMarker(marker))counts.deletedLocal++;
+  }catch(error){
+   counts.pending++;
+   console.warn("Borrado pendiente en el dispositivo",marker.id,error);
+  }
+ }
  try{localStorage.setItem(folderPrefsKey,JSON.stringify(folders));}catch{}
- if((counts.newLocal||counts.localUpdates)&&typeof window.renderHistory==="function"){
+ if((counts.newLocal||counts.localUpdates||counts.deletedLocal)&&typeof window.renderHistory==="function"){
   try{await window.renderHistory();}catch(error){console.warn("No se pudo refrescar el historial",error);}
  }
  return counts;
@@ -329,6 +359,7 @@ async function sync(){
   const result=await synchronize();
   const counts="Nuevos en el dispositivo: "+result.newLocal+" · Nuevos en Drive: "+result.newDrive+
    " · Actualizados en el dispositivo: "+result.localUpdates+" · Actualizados en Drive: "+result.driveUpdates+
+   " · Eliminados en el dispositivo: "+result.deletedLocal+" · Eliminados en Drive: "+result.deletedDrive+
    " · Fotos transferidas: "+result.photos;
   const summary=result.pending?counts+" · Reportes pendientes: "+result.pending:counts;
   status(summary);

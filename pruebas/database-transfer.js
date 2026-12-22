@@ -4,17 +4,7 @@
   "use strict";
   const DB = "colosseumRestoration_PRUEBAS", STORE = "reports", FORMAT = "colosseum-restoration-backup", VERSION = 1;
   const $ = id => document.getElementById(id);
-  function openDB() {
-    return new Promise((resolve,reject) => {
-      const req = indexedDB.open(DB,1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if(!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE,{keyPath:"id"});
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || Error("No se pudo abrir la base"));
-    });
-  }
+  function openDB() {return window.ColosseumReportStorage.open();}
   const bytesToBase64 = bytes => {
     let result = "";
     for(let i=0;i<bytes.length;i+=8192) result += String.fromCharCode(...bytes.subarray(i,i+8192));
@@ -151,17 +141,23 @@
       if(!r||typeof r!=="object"||(typeof r.id!=="string"&&typeof r.id!=="number")||seen.has(r.id))throw Error("Reportes con IDs inválidos o duplicados.");
       seen.add(r.id);
     }
-    const db=await openDB();let added=0,updated=0,unchanged=0;
+    const storage=window.ColosseumReportStorage, {DELETIONS}=storage;
+    const db=await openDB();let added=0,updated=0,unchanged=0,skipped=0;
     try{
       // Read only the reports in this import. Other local reports can contain large photos.
       const pending=await new Promise((resolve,reject)=>{
-        const tx=db.transaction(STORE,"readonly"), store=tx.objectStore(STORE);
-        const items=records.map(report=>({report,previous:undefined}));
+        const tx=db.transaction([STORE,DELETIONS],"readonly"),store=tx.objectStore(STORE),marks=tx.objectStore(DELETIONS);
+        const items=records.map(report=>({report,previous:undefined,deleted:false}));
         for(const item of items){
           const req=store.get(item.report.id);
           req.onsuccess=()=>{item.previous=req.result;};
+          const marker=marks.get(item.report.id);
+          marker.onsuccess=()=>{item.deleted=storage.isDeleted(item.report,marker.result);};
         }
-        tx.oncomplete=()=>resolve(items);
+        tx.oncomplete=()=>{
+          skipped=items.filter(item=>item.deleted).length;
+          resolve(items.filter(item=>!item.deleted));
+        };
         tx.onabort=()=>reject(tx.error||Error("Lectura de reportes interrumpida"));
       });
       const newItems=pending.filter(x=>x.previous===undefined);
@@ -177,9 +173,15 @@
         if(!confirm("Se descargó un respaldo de los "+changed.length+" reportes que se reemplazarán.\\n\\nVerificá que se haya guardado en Archivos antes de continuar.\\n\\n¿Confirmás la actualización?"))return false;
       }
       await new Promise((resolve,reject)=>{
-        const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);
-        for(const item of newItems){store.add(item.report).onsuccess=()=>added++;}
-        for(const item of changed){store.put(item.report).onsuccess=()=>updated++;}
+        const tx=db.transaction([STORE,DELETIONS],"readwrite"),store=tx.objectStore(STORE),marks=tx.objectStore(DELETIONS);
+        for(const item of [...newItems,...changed]){
+          const marker=marks.get(item.report.id);
+          marker.onsuccess=()=>{
+            if(storage.isDeleted(item.report,marker.result)){skipped++;return;}
+            const request=item.previous===undefined?store.add(item.report):store.put(item.report);
+            request.onsuccess=()=>{if(item.previous===undefined)added++;else updated++;};
+          };
+        }
         tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error("Falló la importación"));tx.onabort=()=>reject(tx.error||Error("Importación cancelada"));
       });
     }finally{db.close();}
@@ -195,7 +197,7 @@
       try{await window.renderHistory();}
       catch(e){console.warn("No se pudo actualizar el historial después de importar",e);}
     }
-    if(!addOnly)alert("Importación finalizada.\nNuevos: "+added+"\nActualizados: "+updated+"\nSin cambios: "+unchanged+"\n\nVolvé a abrir Historial.");
+    if(!addOnly)alert("Importación finalizada.\nNuevos: "+added+"\nActualizados: "+updated+"\nSin cambios: "+unchanged+"\nOmitidos por un borrado posterior: "+skipped+"\n\nVolvé a abrir Historial.");
     return added;
   }
   window.ColosseumImportRecords=(records,folders)=>importBackup({directRecords:records,directFolders:folders});

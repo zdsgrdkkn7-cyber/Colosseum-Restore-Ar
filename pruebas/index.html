@@ -1484,7 +1484,7 @@ if(window.navigator.standalone===true){document.documentElement.classList.add('c
 </div>
 <div id="crNavBackdrop" class="cr-nav-backdrop no-print" hidden></div>
 <nav id="crNavMenu" class="cr-nav-menu no-print cr-v93-menu" aria-label="Menú principal" hidden>
-  <div class="cr-nav-head"><div class="cr-v94-brand cr-v915-brand"><img class="cr-v916-menu-lugia" src="assets/lugia.png" alt="Lugia"><div class="cr-v915-wordmark cr-v917-wordmark"><span class="cr-v917-name">COLOSSEUM</span><span class="cr-v917-jp cr-v918-japanese" lang="ja">ポケモンコロシアム</span></div><div class="cr-v923-update-tools"><button id="crCheckUpdates" type="button" aria-label="Buscar actualizaciones" title="Buscar actualizaciones"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14 5l2-2"/><path d="M20 20v-4h-4"/></svg></button><small>V9.53</small></div></div><button id="crMenuClose" type="button" aria-label="Cerrar menú">✕</button></div>
+  <div class="cr-nav-head"><div class="cr-v94-brand cr-v915-brand"><img class="cr-v916-menu-lugia" src="assets/lugia.png" alt="Lugia"><div class="cr-v915-wordmark cr-v917-wordmark"><span class="cr-v917-name">COLOSSEUM</span><span class="cr-v917-jp cr-v918-japanese" lang="ja">ポケモンコロシアム</span></div><div class="cr-v923-update-tools"><button id="crCheckUpdates" type="button" aria-label="Buscar actualizaciones" title="Buscar actualizaciones"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14 5l2-2"/><path d="M20 20v-4h-4"/></svg></button><small>V9.54</small></div></div><button id="crMenuClose" type="button" aria-label="Cerrar menú">✕</button></div>
   <div class="cr-v93-section"><div class="cr-v94-drive-title"><span class="cr-v93-title">GOOGLE DRIVE</span><span id="crV94DriveButton"></span></div><div id="crV93Drive"></div></div>
   <div class="cr-v93-section"><div class="cr-v93-title">BASE DE DATOS</div><div id="crV93Backup"></div></div>
   <div class="cr-v93-section"><div class="cr-v93-title">HISTORIAL</div><div id="crV93History"></div></div>
@@ -1679,7 +1679,7 @@ if(window.navigator.standalone===true){document.documentElement.classList.add('c
   <button type="button" id="exportDatabaseBtn" style="min-width:0;width:100%;box-sizing:border-box;white-space:normal;font-size:clamp(10px,2.6vw,13px);line-height:1.2;padding:10px 3px">↓ EXPORTAR BASE</button>
   <button type="button" id="importDatabaseBtn" style="min-width:0;width:100%;box-sizing:border-box;white-space:normal;font-size:clamp(10px,2.6vw,13px);line-height:1.2;padding:10px 3px">↑ IMPORTAR BASE</button>
   <button type="button" id="syncDatabaseBtn" hidden>Sincronizar</button>
-  <button type="button" id="clearTestDatabaseBtn" aria-label="Borrar base de pruebas" title="Borrar base de pruebas" style="width:38px;min-width:0;height:100%;box-sizing:border-box;padding:7px;background:#861b20;color:#fff;border:1px solid #d94a4a;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 10v7M14 10v7"/></svg></button>
+  <button type="button" id="clearTestDatabaseBtn" aria-label="Borrar base de datos" title="Borrar base de datos" style="width:38px;min-width:0;height:100%;box-sizing:border-box;padding:7px;background:#861b20;color:#fff;border:1px solid #d94a4a;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 10v7M14 10v7"/></svg></button>
   <input type="file" id="databaseFileInput" accept=".zip,.json,application/zip,application/json" hidden>
 </div>
 <section id="driveSyncPanel" style="margin:8px 0 12px;padding:12px;border:1px solid #555;background:#171717;color:#fff">
@@ -1696,16 +1696,17 @@ if(window.navigator.standalone===true){document.documentElement.classList.add('c
 <script src="pdf.js?v=mobile952"></script>
 <script src="vendor/exifr-lite-7.1.3.js" defer></script>
 <script src="report-edit-dates.js?v=1"></script>
-<script src="app.js?v=mobile955"></script>
+<script src="report-storage.js?v=1"></script>
+<script src="app.js?v=mobile956"></script>
 <script src="pricing-v17-2.js?v=mobile81"></script>
 <script src="rev18.js?v=mobile918"></script>
 <script src="batch-budget-v17.js?v=mobile954"></script>
-<script src="database-transfer.js?v=20.6.4"></script>
-<script src="clear-test-db-v20-1.js?v=20.1.1"></script>
-<script src="folders.js?v=19.8"></script>
+<script src="database-transfer.js?v=20.6.5"></script>
+<script src="clear-test-db-v20-1.js?v=20.1.2"></script>
+<script src="folders.js?v=19.9"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="report-merge.js?v=1"></script>
-<script src="drive-sync.js?v=20.9.5"></script>
+<script src="drive-sync.js?v=20.9.6"></script>
 <script src="https://cdn.jsdelivr.net/npm/@zip.js/zip.js@2.7.62/dist/zip.min.js"></script>
 <script src="media-format-v20-1.js?v=20.1.1"></script>
 
