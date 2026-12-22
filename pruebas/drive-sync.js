@@ -1,6 +1,4 @@
-/* Colosseum Rev20.9 — respaldo manual en Drive, base local móvil; respaldo en carpeta OFICIAL.
-   Publica el manifiesto AL FINAL; no sobrescribe reportes locales.
-   Recupera reportes y fotos directamente en IndexedDB, con confirmaciones. */
+/* Colosseum — sincronización de reportes locales con la carpeta oficial de Drive. */
 (()=>{
 "use strict";
 const DB="colosseumRestoration_PRUEBAS",STORE="reports",FOLDER="Colosseum Restore - OFICIAL",PHOTO_FOLDER="photos",MANIFEST="database.json";
@@ -48,7 +46,6 @@ async function cacheOp(mode,fn){
  try{return await new Promise((ok,no)=>{const tx=db.transaction("photos",mode),r=fn(tx.objectStore("photos"));tx.oncomplete=()=>ok(r.result);tx.onabort=()=>no(tx.error);tx.onerror=()=>no(tx.error);});}finally{db.close();}
 }
 async function cachedPhoto(key){try{return await cacheOp("readonly",s=>s.get(key));}catch{return null;}}
-async function savePhoto(key,blob){try{await cacheOp("readwrite",s=>s.put(blob,key));}catch{}}
 async function api(url,opts={},retry=true){
  if(!connected())throw Error("La sesión de Google venció. Tocá CONECTAR GOOGLE DRIVE.");
  let res;
@@ -90,27 +87,21 @@ async function uploadBlob(name,blob,mime,parent,id,etag){
  if(etag)headers["If-Match"]=etag;
  return (await (await api(url,{method,headers,body},name!==MANIFEST)).json()).id;
 }
-async function readLocal(ids){
- const db=await new Promise((resolve,reject)=>{
+function openLocal(){
+ return new Promise((resolve,reject)=>{
   const request=indexedDB.open(DB,1);
   request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE))request.result.createObjectStore(STORE,{keyPath:"id"});};
   request.onsuccess=()=>resolve(request.result);
   request.onerror=()=>reject(request.error);
  });
+}
+async function readLocal(id){
+ const db=await openLocal();
  try{
   return await new Promise((resolve,reject)=>{
    const tx=db.transaction(STORE,"readonly"),store=tx.objectStore(STORE);
-   if(!ids){
-    const request=store.getAllKeys();
-    request.onsuccess=()=>resolve(request.result);
-    return;
-   }
-   const records=[];
-   for(const id of ids){
-    const request=store.get(id);
-    request.onsuccess=()=>{if(request.result)records.push(request.result);};
-   }
-   tx.oncomplete=()=>resolve(records);
+   const request=id===undefined?store.getAllKeys():store.get(id);
+   request.onsuccess=()=>resolve(request.result);
    tx.onabort=()=>reject(tx.error||Error("Lectura local interrumpida"));
   });
  }finally{db.close();}
@@ -138,139 +129,194 @@ function mergeFolders(remote,local){
  const lots=new Map([...(remote?.lots||[]),...(local?.lots||[])].map(pair=>[JSON.stringify(pair),pair]));
  return {...remote,clients,lots:[...lots.values()]};
 }
-async function upload(){
- const localIds=await readLocal();
- if(!localIds.length)return {added:0,photos:0};
- status("Buscando carpeta de Drive…");
- const root=await folder(FOLDER,null,true);
- const initial=await readManifest(root);
- const missingIds=localIds.filter(id=>!initial?.ids.has(id));
- if(!missingIds.length)return {added:0,photos:0};
- const pending=await readLocal(missingIds);
- reportIds(pending);
- if(!pending.length)return {added:0,photos:0};
- const photos=await folder(PHOTO_FOLDER,root,true);
- const inventory=new Set();let page="";
+const folderPrefsKey="colosseumFolders_PRUEBAS_V1";
+const jsonBlob=value=>new Blob([JSON.stringify(value)],{type:"application/json"});
+function localFolders(){
+ try{return JSON.parse(localStorage.getItem(folderPrefsKey)||"null");}
+ catch{return null;}
+}
+function photoRefs(report,media){
+ const refs=new Map();
+ for(const {owner,key} of media.slots(report)){
+  const ref=owner[key];
+  if(!ref)continue;
+  if(!media.isRef(ref)||!/^[a-f0-9]{64}\.(jpg|png|webp|gif|bin)$/.test(ref.filename)||ref.filename.split(".")[0]!==ref.sha256)throw Error("Referencia de fotografía inválida.");
+  refs.set(ref.sha256,ref);
+ }
+ return refs;
+}
+async function photoInventory(parent){
+ const byName=new Map();let page="";
  do{
-  const url="https://www.googleapis.com/drive/v3/files?q="+q("'"+photos+"' in parents and trashed = false")+"&fields="+q("nextPageToken,files(name)")+"&page_size=1000"+(page?"&pageToken="+q(page):"");
+  const query="'"+parent+"' in parents and trashed = false";
+  const url="https://www.googleapis.com/drive/v3/files?q="+q(query)+"&fields="+q("nextPageToken,files(id,name)")+"&page_size=1000"+(page?"&pageToken="+q(page):"");
   const result=await (await api(url)).json();
-  for(const file of result.files||[])inventory.add(file.name);
+  for(const file of result.files||[])byName.set(file.name,file.id);
   page=result.nextPageToken||"";
  }while(page);
- const media=ColosseumMediaV201, prepared=[];
- let uploaded=0;
- for(const [index,report] of pending.entries()){
-  status("Preparando reporte "+(index+1)+"/"+pending.length+"…");
-  const part=await media.split([report]);
-  prepared.push(part.manifest.records[0]);
-  for(const file of part.files){
-   if(inventory.has(file.filename))continue;
-   for(let attempt=0;;attempt++){
-    try{await uploadBlob(file.filename,file.blob,file.mime,photos);uploaded++;break;}
-    catch(e){if(attempt>=3||!connected()||/HTTP 4(?!29)/.test(e.message))throw e;await pause(1000*2**attempt);if((await list(photos,file.filename)).length)break;}
-   }
-   inventory.add(file.filename);
-  }
- }
- // Merge against the latest remote copy after uploading the photos.
- const latest=await readManifest(root);
- if(initial&&(!latest||initial.id!==latest.id||[...initial.ids].some(id=>!latest.ids.has(id))))throw Error("La base de Drive cambió durante la carga. Volvé a sincronizar.");
- const additions=prepared.filter(report=>!latest?.ids.has(report.id));
- if(!additions.length)return {added:0,photos:uploaded};
- const newReferences={format:media.format,version:media.version,records:additions};
- if(!media.verify(newReferences,[...inventory].map(filename=>({filename}))).ok)throw Error("Faltan fotos de los reportes nuevos.");
- let localFolders=null;
- try{localFolders=JSON.parse(localStorage.getItem("colosseumFolders_PRUEBAS_V1")||"null");}catch{}
- const records=[...(latest?.manifest.records||[]),...additions];
- const filenames=new Set();
- for(const report of records)for(const {owner,key} of media.slots(report))if(media.isRef(owner[key]))filenames.add(owner[key].filename);
- const manifest={format:media.format,version:media.version,database:DB,store:STORE,...latest?.manifest,createdAt:new Date().toISOString(),records,photoCount:filenames.size,folderPreferences:mergeFolders(latest?.manifest.folderPreferences,localFolders)};
- status("Publicando database.json…");
- let etag=null;
- if(latest){
-  const response=await api("https://www.googleapis.com/drive/v3/files/"+latest.id+"?fields=version");
-  const check=await response.json();
-  if(!latest.version||check.version!==latest.version)throw Error("Drive cambió antes de publicar. Volvé a sincronizar.");
-  etag=response.headers.get("etag");
- }
- const id=await uploadBlob(MANIFEST,new Blob([JSON.stringify(manifest)],{type:"application/json"}),"application/json",root,latest?.id,etag);
- const saved=await readManifest(root),savedById=new Map((saved?.manifest.records||[]).map(report=>[report.id,JSON.stringify(report)]));
- if(saved?.id!==id||records.some(report=>savedById.get(report.id)!==JSON.stringify(report)))throw Error("No se pudo verificar la base publicada en Drive.");
- return {added:additions.length,photos:uploaded};
+ return byName;
 }
-async function download(){
- status("Consultando database.json…");
- const [root]=await list(null,FOLDER,"application/vnd.google-apps.folder");
- if(!root)return {added:0,photos:0,skipped:0};
- const source=await readManifest(root.id);
- if(!source)return {added:0,photos:0,skipped:0};
- const {manifest}=source,{cloneReport,slots,isRef}=ColosseumMediaV201;
- const localIds=new Set(await readLocal());
- const pending=manifest.records.filter(report=>!localIds.has(report.id));
- if(!pending.length)return {added:0,photos:0,skipped:0};
- const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
- const photoCache=new Map(),missing=new Map();
- for(const record of pending)for(const {owner,key,path} of slots(record)){
-  const ref=owner[key];if(!ref)continue;
-  if(!isRef(ref)&&path.startsWith("restorationDetails.")&&typeof ref==="string"&&ref.startsWith("data:"))continue;
-  if(!isRef(ref)||!/^[a-f0-9]{64}\.(jpg|png|webp|gif|bin)$/.test(ref.filename)||ref.filename.split(".")[0]!==ref.sha256)throw Error("Referencia de fotografía inválida.");
-  missing.set(ref.filename,ref);
- }
- let downloaded=0;
- if(missing.size){
-  let photos=null;
-  try{photos=await folder(PHOTO_FOLDER,root.id,false);}
-  catch(e){status("No se encontró la carpeta photos; se recuperarán los reportes completos disponibles.");}
-  let i=0;
-  for(const [name,ref] of missing){
-   status("Verificando fotografía "+(++i)+"/"+missing.size+"…");
-   try{
-    if(!photos)throw Error("Carpeta photos no disponible");
-    let blob=await cachedPhoto(root.id+":"+ref.sha256);
-    if(blob&&await hash(await blob.arrayBuffer())!==ref.sha256)blob=null;
-    const fromCache=Boolean(blob);
-    if(!blob){
-    let found=await list(photos,name);
-    if(!found.length){
-     // Older imported manifests inserted a separator in the SHA-256 filename.
-     // Original Drive photos use the unseparated 64-character digest.
-     const extension=name.slice(name.lastIndexOf("."));
-     const canonical=ref.sha256+extension;
-     if(canonical!==name)found=await list(photos,canonical);
-    }
-    if(!found.length)throw Error("Archivo no encontrado (se probaron ambos formatos de nombre)");
-    blob=await (await api("https://www.googleapis.com/drive/v3/files/"+found[0].id+"?alt=media")).blob();
-    }
-    const bytes=new Uint8Array(await blob.arrayBuffer());
-    if(await hash(bytes)!==ref.sha256)throw Error("Verificación de integridad fallida");
-    await savePhoto(root.id+":"+ref.sha256,blob);
-    if(!fromCache)downloaded++;
-    let binary="";for(let j=0;j<bytes.length;j+=8192)binary+=String.fromCharCode(...bytes.subarray(j,j+8192));
-    photoCache.set(ref.sha256,"data:"+(ref.mime||"application/octet-stream")+";base64,"+btoa(binary));
-   }catch(e){
-    console.warn("No se pudo recuperar la foto",name,e);
+async function checkPhoto(blob,ref){
+ const bytes=new Uint8Array(await blob.arrayBuffer());
+ const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+ const hex=Array.from(digest,x=>x.toString(16).padStart(2,"0")).join("");
+ if(hex!==ref.sha256)throw Error("Una foto no coincide con su referencia.");
+ return bytes;
+}
+function photoData(bytes,mime){
+ let binary="";
+ for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ return "data:"+(mime||"application/octet-stream")+";base64,"+btoa(binary);
+}
+async function preparePhoto(ref,photos,inventory,localFile,forLocal,cacheKey){
+ let id=inventory.get(ref.filename),uploaded=0,downloaded=0;
+ if(!id&&localFile){
+  for(let n=0;;n++){
+   try{id=await uploadBlob(ref.filename,localFile.blob,ref.mime,photos);uploaded=1;break;}
+   catch(e){
+    if(n>=3||!connected()||/HTTP 4(?!29)/.test(e.message))throw e;
+    await pause(1000*2**n);
+    const [existing]=await list(photos,ref.filename);
+    if(existing){id=existing.id;break;}
    }
   }
+  inventory.set(ref.filename,id);
  }
- const skipped=[];
- const records=[];
- for(const original of pending){
-  const absent=slots(original).map(({owner,key})=>owner[key]).filter(ref=>isRef(ref)&&!photoCache.has(ref.sha256));
-  if(absent.length){
-   skipped.push({id:original.id,client:original.clientName||original.client||original.customer||original.cliente||"",card:original.cardName||original.card||original.carta||"",files:absent.map(ref=>ref.filename)});
-   continue; // Never import an incomplete report or overwrite existing local photos.
+ if(!id)throw Error("Falta la foto "+ref.filename);
+ if(forLocal&&!localFile){
+  let blob=await cachedPhoto(cacheKey);
+  if(blob){try{await checkPhoto(blob,ref);}catch{blob=null;}}
+  if(!blob){
+   blob=await (await api("https://www.googleapis.com/drive/v3/files/"+id+"?alt=media")).blob();
+   await checkPhoto(blob,ref);
+   await cacheOp("readwrite",store=>store.put(blob,cacheKey));
+   downloaded=1;
   }
-  const record=cloneReport(original);
-  for(const {owner,key} of slots(record)){
-   const ref=owner[key];if(isRef(ref))owner[key]=photoCache.get(ref.sha256);
-  }
-  records.push(record);
  }
- status("Importando únicamente los cambios…");
- const added=records.length?await window.ColosseumImportRecords(records,manifest.folderPreferences):0;
- if(added===false)throw Error("La importación local se canceló.");
- if(skipped.length)console.warn("Colosseum: reportes pendientes por fotos en Drive",skipped);
- return {added:typeof added==="number"?added:records.length,photos:downloaded,skipped:skipped.length};
+ return {id,uploaded,downloaded};
+}
+async function replaceLocal(expected,report){
+ const db=await openLocal();
+ try{
+  return await new Promise((resolve,reject)=>{
+   const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);
+   const request=store.get(report.id);
+   let written=false;
+   request.onsuccess=()=>{
+    if(JSON.stringify(request.result)!==expected)return;
+    written=true;
+    if(request.result)store.put(report);else store.add(report);
+   };
+   tx.oncomplete=()=>resolve(written);
+   tx.onabort=()=>reject(tx.error||Error("No se pudo guardar en este dispositivo."));
+  });
+ }finally{db.close();}
+}
+async function publishManifest(root,source,manifest){
+ let etag=null;
+ if(source){
+  const backups=await folder("Backups",root,true);
+  const name="database-pre-sync-"+source.version+".json";
+  const previous=await list(backups,name);
+  const backupId=previous[0]?.id||await uploadBlob(name,jsonBlob(source.manifest),"application/json",backups);
+  const backup=await (await api("https://www.googleapis.com/drive/v3/files/"+backupId+"?alt=media")).json();
+  if(JSON.stringify(backup)!==JSON.stringify(source.manifest))throw Error("No se pudo verificar la copia de seguridad de Drive.");
+  const latest=await readManifest(root);
+  if(latest?.id!==source.id||latest?.version!==source.version)throw Error("Drive cambió mientras se sincronizaba. Volvé a tocar Sincronizar.");
+  const response=await api("https://www.googleapis.com/drive/v3/files/"+source.id+"?fields=version");
+  const current=await response.json();
+  if(!source.version||current.version!==source.version)throw Error("Drive cambió antes de publicar. Volvé a sincronizar.");
+  etag=response.headers.get("etag");
+ }else if(await readManifest(root)){
+  throw Error("Se creó la base de Drive durante la sincronización. Volvé a sincronizar.");
+ }
+ const id=await uploadBlob(MANIFEST,jsonBlob(manifest),"application/json",root,source?.id,etag);
+ const saved=await readManifest(root);
+ if(saved?.id!==id||JSON.stringify(saved.manifest)!==JSON.stringify(manifest))throw Error("No se pudo verificar la base en Drive.");
+}
+async function synchronize(){
+ const media=window.ColosseumMediaV201,merge=window.ColosseumReportMerge;
+ if(!media||!merge)throw Error("Recargá Restore para usar la sincronización.");
+ const root=await folder(FOLDER,null,true),source=await readManifest(root);
+ const remote=new Map((source?.manifest.records||[]).map(report=>[report.id,report]));
+ const localIds=new Set(await readLocal());
+ const records=new Map(remote),plans=[];
+ const counts={newLocal:0,newDrive:0,localUpdates:0,driveUpdates:0,photos:0,pending:0};
+ let photos,inventory,index=0;
+ const ids=new Set([...remote.keys(),...localIds]);
+ for(const id of ids){
+  status("Comparando reportes "+(++index)+"/"+ids.size+"…");
+  const local=localIds.has(id)?await readLocal(id):null,drive=remote.get(id);
+  if(!local&&!drive)continue;
+  const part=local?await media.split([local]):null;
+  const shaped=part?.manifest.records[0];
+  const plan=local&&drive?merge.combine(shaped,drive):{report:drive?media.cloneReport(drive):shaped,toLocal:!local,toDrive:!drive};
+  if(!plan.toDrive&&!plan.toLocal)continue;
+  try{
+   const references=photoRefs(plan.report,media);
+   const existingPhotos=new Map((part?.files||[]).map(file=>[file.sha256,file]));
+   if(references.size){
+    if(!photos)photos=await folder(PHOTO_FOLDER,root,true);
+    if(!inventory)inventory=await photoInventory(photos);
+    const fileIds=new Map();
+    for(const [sha,ref] of references){
+     const done=await preparePhoto(ref,photos,inventory,existingPhotos.get(sha),plan.toLocal,root+":"+sha);
+     counts.photos+=done.uploaded+done.downloaded;
+     fileIds.set(sha,done.id);
+    }
+    for(const {owner,key} of media.slots(plan.report)){
+     if(media.isRef(owner[key]))owner[key]={...owner[key],fileId:fileIds.get(owner[key].sha256)};
+    }
+   }
+  }catch(error){
+   if(!connected())throw error;
+   counts.pending++;
+   console.warn("Reporte pendiente por fotos",id,error);
+   continue;
+  }
+  if(plan.toDrive){
+   records.set(id,plan.report);
+   counts[drive?"driveUpdates":"newDrive"]++;
+  }
+  if(plan.toLocal)plans.push({id,report:plan.report,original:shaped?JSON.stringify(shaped):undefined,existed:Boolean(local)});
+ }
+ const folders=mergeFolders(source?.manifest.folderPreferences,localFolders());
+ if(counts.newDrive||counts.driveUpdates){
+  status("Guardando copia de seguridad y publicando cambios en Drive…");
+  const all=[...records.values()],filenames=new Set();
+  for(const report of all)for(const {owner,key} of media.slots(report))if(media.isRef(owner[key]))filenames.add(owner[key].filename);
+  await publishManifest(root,source,{format:media.format,version:media.version,database:DB,store:STORE,
+   ...source?.manifest,createdAt:new Date().toISOString(),records:all,photoCount:filenames.size,folderPreferences:folders});
+ }
+ for(const plan of plans){
+  status("Aplicando cambios al dispositivo…");
+  const current=await readLocal(plan.id);
+  const part=current?await media.split([current]):null;
+  const currentShape=part?JSON.stringify(part.manifest.records[0]):undefined;
+  if(currentShape!==plan.original){counts.pending++;continue;}
+  const existingPhotos=new Map((part?.files||[]).map(file=>[file.sha256,file.blob]));
+  const ready=media.cloneReport(plan.report);
+  try{
+   for(const {owner,key} of media.slots(ready)){
+    const ref=owner[key];if(!media.isRef(ref))continue;
+    const blob=existingPhotos.get(ref.sha256)||await cachedPhoto(root+":"+ref.sha256);
+    if(!blob)throw Error("Una foto aún no está disponible en el dispositivo.");
+    owner[key]=photoData(await checkPhoto(blob,ref),ref.mime);
+   }
+   if(current)await cacheOp("readwrite",store=>store.put(current,"report-backup:"+plan.id));
+   const written=await replaceLocal(JSON.stringify(current),ready);
+   if(written)counts[plan.existed?"localUpdates":"newLocal"]++;
+   else counts.pending++;
+  }catch(error){
+   counts.pending++;
+   console.warn("Reporte pendiente en el dispositivo",plan.id,error);
+  }
+ }
+ try{localStorage.setItem(folderPrefsKey,JSON.stringify(folders));}catch{}
+ if((counts.newLocal||counts.localUpdates)&&typeof window.renderHistory==="function"){
+  try{await window.renderHistory();}catch(error){console.warn("No se pudo refrescar el historial",error);}
+ }
+ return counts;
 }
 async function sync(){
  if(!connected()||busy)return;
@@ -280,13 +326,14 @@ async function sync(){
  try{
   try{localStorage.setItem(key,"sync");}catch{}
   await keepAwake();
-  const incoming=await download();
-  const outgoing=await upload();
-  const counts="Al dispositivo: "+incoming.added+" · A Drive: "+outgoing.added+" · Fotos transferidas: "+(incoming.photos+outgoing.photos);
-  const summary=incoming.skipped?counts+" · Pendientes por fotos: "+incoming.skipped:counts;
+  const result=await synchronize();
+  const counts="Nuevos en el dispositivo: "+result.newLocal+" · Nuevos en Drive: "+result.newDrive+
+   " · Actualizados en el dispositivo: "+result.localUpdates+" · Actualizados en Drive: "+result.driveUpdates+
+   " · Fotos transferidas: "+result.photos;
+  const summary=result.pending?counts+" · Reportes pendientes: "+result.pending:counts;
   status(summary);
-  alert("Sincronización de reportes nuevos\n"+summary);
-  if(!incoming.skipped){try{localStorage.removeItem(key);}catch{}}
+  alert("Sincronización con Drive\n"+summary);
+  if(!result.pending){try{localStorage.removeItem(key);}catch{}}
  }catch(e){
   status("Sincronización interrumpida: "+e.message);
   alert("Google Drive: "+e.message+"\nPodés retomar con Sincronizar.");
